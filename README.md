@@ -1,6 +1,6 @@
 # mental-models
 
-A graph of 500 mental models for building products. The page draws the graph with D3. The data is a SKOS concept scheme in RDF.
+A web app to learn 500 mental models for building products. It has a list by theme, a D3 graph, a learning mode, and a log. The data is a SKOS concept scheme in RDF. Your notes stay in your browser.
 
 Page (after GitHub Pages is on): https://shiva.github.io/mental-models/
 
@@ -10,11 +10,32 @@ Page (after GitHub Pages is on): https://shiva.github.io/mental-models/
 - Each model has a definition, a longer description, a use in product work, an origin, a citation, a theme, and related models.
 - A link to one model: add its id to the address, for example `#goodharts-law`.
 
+## The app
+
+| Tab | What it does |
+|---|---|
+| today | The focus model for the week with its four steps, the reviews that are due, a tour of five models, and progress. |
+| browse | Search, group filters, themes, and your core set. |
+| graph | The D3 graph of all models. Tap a model, then open it. |
+| review | Spaced review. The prompt is the definition. You rate again, good, or easy, and the interval grows. |
+| log | All your recorded uses and cases, and the backup controls. |
+
+A model page has the definition, the description, a use in product work, the source, lookup links, related models, and your work: your explanation, a trigger, your uses, your case, and one limit.
+
+## Your data
+
+- The app keeps your notes and progress in IndexedDB in the browser. If IndexedDB is not available, it uses localStorage.
+- Nothing goes to a server. There is no sync between devices.
+- The log tab exports and imports a JSON backup file.
+- On an iPhone, add the app to the Home Screen and open it from the icon. Safari can remove the data of a site that you do not use for seven days. A Home Screen app keeps its own count of days.
+
 ## Files
 
 | File | Purpose |
 |---|---|
-| `index.html` | The page. One file. D3 7.9.0 from cdnjs. |
+| `index.html` | The app. One file. D3 7.9.0 from cdnjs. |
+| `manifest.webmanifest`, `icon-*.png` | The Home Screen setup. |
+| `sw.js` | Offline support. Network first, cache as the fallback. |
 | `data/mental-models.ttl` | The canonical store. RDF Turtle. Edit this file. |
 | `data/vocab.ttl` | A small OWL vocabulary that extends SKOS. |
 | `data/mental-models.jsonld` | JSON-LD made from the Turtle file. The page loads this file. |
@@ -66,5 +87,7 @@ Settings, Pages, Source "Deploy from a branch", branch `main`, folder `/ (root)`
 ## Limits
 
 - The models, origins, and citations were compiled from recall. They are not checked against the sources.
+- The review prompt is the definition of the model. Situation prompts and a question bank are not in the data yet.
+- The app is not tested on a real iPhone.
 - The lookup links on the page are search links (Wikipedia, web, Scholar). They are not direct links to the sources.
 - The relations are a selection. Each model names one or two related models.
