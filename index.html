@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product mental models graph</title>
+<meta name="claude:search" content="A D3 network graph of 500 mental models for building products, in 16 themes such as discovery, strategy, growth, metrics, engineering, and teams. Tap a model to read what it is, how to use it in product work, its origin and source, and its related models. Search by name, filter by group, or switch to a plain list. A knowledge map or concept map of thinking tools, stored as SKOS data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one screen. Controls on top. Graph canvas and detail panel share the rest: stacked on a phone, side by side on a wide screen. */
+:root{
+  --page:#f1f1ee; --surface:#ffffff; --ink:#191919; --ink2:#666666; --line:#dcdcd6; --edge:25,25,25;
+  --g0:#f47230; --g1:#00b894; --g2:#257de0; --g3:#f2a600; --g4:#ee7fac; --g5:#6a4ce2; --g6:#008a17;
+  --display:"Archivo","Helvetica Neue",Arial,sans-serif; --body:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --page:#101010; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --line:#333333; --edge:239,239,239;
+  --g0:#e76624; --g1:#00a888; --g2:#338ced; --g3:#d28e05; --g4:#e24d8b; --g5:#9887ef; --g6:#0aac23;}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --page:#101010; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --line:#333333; --edge:239,239,239;
+  --g0:#e76624; --g1:#00a888; --g2:#338ced; --g3:#d28e05; --g4:#e24d8b; --g5:#9887ef; --g6:#0aac23;}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--page);color:var(--ink);font:400 15px/1.45 var(--body);display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:14px 16px 8px;display:flex;flex-direction:column;gap:8px}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font:700 20px/1.15 var(--display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+.sub{color:var(--ink2);font-size:13px;margin:0;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;align-items:center}
+#q{flex:1;min-width:0;height:38px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;height:36px;padding:0 14px;cursor:pointer;font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+#chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:15px;background:var(--surface);cursor:pointer;font-size:13px;white-space:nowrap}
+.chip i{width:10px;height:10px;border-radius:50%;flex:none}
+.chip[aria-pressed="false"]{opacity:.45}
+</style>
+<header>
+  <div class="top">
+    <h1>Mental models for building products</h1>
+    <p class="sub" id="counts">Loading the graph</p>
+  </div>
+  <div class="row">
+    <input id="q" type="search" placeholder="Search models" aria-label="Search models" autocomplete="off">
+    <div class="seg" role="group" aria-label="View">
+      <button id="vGraph" aria-pressed="true">Graph</button>
+      <button id="vList" aria-pressed="false">List</button>
+    </div>
+  </div>
+  <div id="chips" role="group" aria-label="Show or hide a group"></div>
+</header>
+
+<style>
+.work{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:0 16px}
+main{flex:1;min-height:0;min-width:0;position:relative;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}
+#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+.zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:38px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer;font-size:18px;line-height:1}
+#status{position:absolute;left:12px;top:10px;font-size:12px;color:var(--ink2);background:var(--surface);padding:2px 6px;border-radius:4px;font-variant-numeric:tabular-nums}
+#list{position:absolute;inset:0;overflow-y:auto;padding:4px 14px 20px;display:none}
+#list h2{font:700 14px/1.2 var(--display);margin:18px 0 6px;display:flex;align-items:center;gap:8px;position:sticky;top:0;background:var(--surface);padding:6px 0}
+#list h2 i{width:10px;height:10px;border-radius:50%}
+#list h2 span{color:var(--ink2);font:400 12px var(--body)}
+.it{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:8px 0;cursor:pointer}
+.it b{font-weight:600;display:block}
+.it small{color:var(--ink2);font-size:13px;display:block}
+body.list #list{display:block} body.list #c,body.list .zoom{display:none}
+
+#panel{padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);max-height:46%;overflow-y:auto;flex:none}
+#panel .hint{color:var(--ink2);margin:0;font-size:14px}
+.ph{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.cat{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);margin:0 0 2px}
+.cat i{width:9px;height:9px;border-radius:50%}
+#panel h2{font:700 19px/1.2 var(--display);margin:0;text-wrap:balance}
+#panel h3{font:600 12px/1.2 var(--body);letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);margin:14px 0 4px}
+#panel p{margin:6px 0 0;max-width:65ch}
+#panel .def{font-weight:500}
+.links,.rel{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.links a,.rel button{border:1px solid var(--line);background:none;border-radius:14px;padding:4px 10px;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:6px;text-decoration:none}
+.links a::after{content:"↗";color:var(--ink2)}
+.rel button i{width:8px;height:8px;border-radius:50%}
+#close{border:1px solid var(--line);background:none;border-radius:8px;width:34px;height:34px;flex:none;cursor:pointer}
+.note{color:var(--ink2);font-size:12px;margin:8px 16px 12px}
+@media (min-width:900px){
+  .work{flex-direction:row;gap:12px}
+  #panel{width:400px;max-height:none;padding:16px 18px}
+}
+</style>
+<div class="work">
+  <main>
+    <canvas id="c" aria-label="Network graph of mental models. Use the List view for a text version."></canvas>
+    <div id="status" aria-live="polite"></div>
+    <div class="zoom">
+      <button id="zin" aria-label="Zoom in">+</button>
+      <button id="zout" aria-label="Zoom out">−</button>
+      <button id="zfit" aria-label="Show the full graph">⤢</button>
+    </div>
+    <div id="list"></div>
+  </main>
+  <aside id="panel" aria-live="polite">
+    <p class="hint">Tap a model to see what it is, how to use it, its source, and its related models. Pinch or use the buttons to zoom.</p>
+  </aside>
+</div>
+<p class="note" id="note">The data is a SKOS concept scheme: <a href="data/mental-models.ttl">Turtle</a>, <a href="data/mental-models.jsonld">JSON-LD</a>, <a href="data/vocab.ttl">vocabulary</a>.</p>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+// Fixed display order. Colour follows the group, not its rank.
+const GROUP_ORDER=['mm:group-customer','mm:group-people','mm:group-strategy-and-market','mm:group-build','mm:group-economics','mm:group-decisions','mm:group-systems'];
+// Grid position of each theme cluster: four columns, four rows.
+const THEME_GRID=[['discovery','behaviour','psychology','teams'],['strategy','growth','delivery','engineering'],['markets','economics','metrics','probability'],['systems','science','reasoning','decisions']];
+const HINT='<p class="hint">Tap a model to see what it is, how to use it, its source, and its related models. Pinch or use the buttons to zoom.</p>';
+const $=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d');
+let G=[],C=[],N=[],E=[],byId=new Map(),tree=null;
+let S={q:'',sel:'',view:'graph',off:[]};
+let T=d3.zoomIdentity,W=0,H=0,col={},matches=null,ready=false;
+
+function theme(){const cs=getComputedStyle(document.documentElement);const v=n=>cs.getPropertyValue(n).trim();
+  col={surface:v('--surface'),ink:v('--ink'),ink2:v('--ink2'),edge:v('--edge'),g:GROUP_ORDER.map((_,i)=>v('--g'+i))};}
+
+// Read the JSON-LD graph: groups, themes, models, and skos:related links.
+function load(doc){
+  const g=doc['@graph'],has=(n,t)=>(n.type||[]).includes(t);
+  const groups=new Map(g.filter(n=>has(n,'mmv:Group')).map(n=>[n.id,n]));
+  G=GROUP_ORDER.filter(id=>groups.has(id)).map(id=>({id,name:groups.get(id).label}));
+  const gi=new Map(G.map((x,i)=>[x.id,i]));
+  const pos=new Map();THEME_GRID.forEach((r,ry)=>r.forEach((s,rx)=>pos.set('mm:theme-'+s,[rx*158,ry*184])));
+  C=g.filter(n=>has(n,'mmv:Theme')).map((n,i)=>({id:n.id,name:n.short||n.label,full:n.label,g:gi.get(n.broader)??0,x:(pos.get(n.id)||[i%4*158,Math.floor(i/4)*184])[0],y:(pos.get(n.id)||[0,Math.floor(i/4)*184])[1]}));
+  const ci=new Map(C.map((c,i)=>[c.id,i]));
+  N=g.filter(n=>has(n,'mmv:MentalModel')).map((n,i)=>{const c=ci.get(n.broader)??0;return{i,id:n.id,slug:n.id.replace(/^mm:/,''),name:n.label,def:n.definition,desc:n.description,use:n.productUse,origin:n.origin,cite:n.citation,c,g:C[c].g,rel:n.related||[],nb:new Set()}});
+  byId=new Map(N.map(n=>[n.id,n]));
+  E=[];N.forEach(n=>n.rel.forEach(r=>{const m=byId.get(r);if(m){E.push({source:n.i,target:m.i});n.nb.add(m.i);m.nb.add(n.i)}}));
+  layout();
+  $('counts').textContent=N.length+' models · '+C.length+' themes · '+E.length+' links';
+  const s=g.find(n=>has(n,'skos:ConceptScheme'));
+  if(s&&s.editorialNote)$('note').insertAdjacentText('afterbegin',s.editorialNote+' ');
+}
+
+// D3 force layout: each model is pulled to the centre of its theme, and related models pull on each other.
+function layout(){
+  N.forEach((n,i)=>{const h=C[n.c],a=i*2.399963;n.x=h.x+Math.cos(a)*30;n.y=h.y+Math.sin(a)*30});
+  const sim=d3.forceSimulation(N)
+    .force('x',d3.forceX(d=>C[d.c].x).strength(0.16))
+    .force('y',d3.forceY(d=>C[d.c].y).strength(0.16))
+    .force('charge',d3.forceManyBody().strength(-14).distanceMax(90))
+    .force('collide',d3.forceCollide(6.6).iterations(3))
+    .force('link',d3.forceLink(E).strength(0.012).distance(60))
+    .stop();
+  sim.tick(300);
+  C.forEach((c,ci)=>{const ms=N.filter(n=>n.c===ci);c.top=ms.length?d3.min(ms,n=>n.y):c.y});
+  tree=d3.quadtree(N,d=>d.x,d=>d.y);
+}
+
+function vis(n){return !S.off.includes(n.g)&&(!matches||matches.has(n.i))}
+function sel(){return S.sel?byId.get('mm:'+S.sel)||null:null}
+
+function draw(){
+  if(!ready||!W)return;
+  const k=T.k,tx=T.x,ty=T.y,s=sel();
+  ctx.clearRect(0,0,W,H);ctx.fillStyle=col.surface;ctx.fillRect(0,0,W,H);
+  ctx.lineWidth=1;ctx.strokeStyle=`rgba(${col.edge},${s?0.05:0.10})`;ctx.beginPath();
+  for(const e of E){const A=e.source,B=e.target;if(!vis(A)||!vis(B))continue;ctx.moveTo(A.x*k+tx,A.y*k+ty);ctx.lineTo(B.x*k+tx,B.y*k+ty)}
+  ctx.stroke();
+  if(s){ctx.strokeStyle=`rgba(${col.edge},.75)`;ctx.lineWidth=1.5;ctx.beginPath();
+    s.nb.forEach(j=>{const B=N[j];ctx.moveTo(s.x*k+tx,s.y*k+ty);ctx.lineTo(B.x*k+tx,B.y*k+ty)});ctx.stroke()}
+  const r=Math.max(2.6,Math.min(7,4.2*Math.sqrt(k)));
+  const dim=n=>!vis(n)||!!(s&&n!==s&&!s.nb.has(n.i));
+  for(const pass of [true,false]){for(const n of N){const d=dim(n);if(d!==pass)continue;const x=n.x*k+tx,y=n.y*k+ty;if(x<-10||y<-10||x>W+10||y>H+10)continue;
+    ctx.globalAlpha=d?0.16:1;ctx.beginPath();ctx.arc(x,y,n===s?r+2.5:r,0,6.2832);ctx.fillStyle=col.g[n.g];ctx.fill();
+    if(!d){ctx.lineWidth=n===s?2:1;ctx.strokeStyle=n===s?col.ink:col.surface;ctx.stroke()}}}
+  ctx.globalAlpha=1;
+  const placed=[];const hit=a=>placed.some(b=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1]);
+  ctx.textBaseline='middle';ctx.lineJoin='round';
+  const label=(t,x,y,font,fill,force,align)=>{ctx.font=font;const w=ctx.measureText(t).width;const x0=align==='center'?x-w/2:x;const box=[x0-2,y-8,x0+w+2,y+8];
+    if(!force&&hit(box))return;placed.push(box);ctx.textAlign=align||'left';ctx.lineWidth=3.5;ctx.strokeStyle=col.surface;ctx.strokeText(t,x,y);ctx.fillStyle=fill;ctx.fillText(t,x,y)};
+  const hf=`700 ${Math.max(11,Math.min(15,11+k*1.5))}px Archivo, Arial, sans-serif`;
+  C.forEach(c=>{if(S.off.includes(c.g))return;label(c.name,c.x*k+tx,(c.top-13)*k+ty,hf,col.ink,true,'center')});
+  const lf='500 11.5px "IBM Plex Sans", Arial, sans-serif';
+  if(s){label(s.name,s.x*k+tx+r+6,s.y*k+ty,'600 12.5px "IBM Plex Sans", Arial, sans-serif',col.ink,true);
+    s.nb.forEach(j=>{const n=N[j];label(n.name,n.x*k+tx+r+5,n.y*k+ty,lf,col.ink,false)})}
+  if(matches&&matches.size<=14)matches.forEach(j=>{const n=N[j];if(vis(n))label(n.name,n.x*k+tx+r+5,n.y*k+ty,lf,col.ink,false)});
+  if(k>=1.9)for(const n of N){if(dim(n)||n===s)continue;const x=n.x*k+tx,y=n.y*k+ty;if(x<-40||y<0||x>W||y>H)continue;label(n.name,x+r+5,y,lf,col.ink2,false)}
+}
+
+// D3 zoom: pan, pinch, wheel.
+const zoom=d3.zoom().scaleExtent([0.25,9]).on('zoom',e=>{T=e.transform;draw()});
+const zsel=d3.select(cv).call(zoom).on('dblclick.zoom',null);
+function fitT(){const x0=d3.min(N,n=>n.x)-14,x1=d3.max(N,n=>n.x)+14,y0=d3.min(N,n=>n.y)-30,y1=d3.max(N,n=>n.y)+12;
+  const k=Math.min(W/(x1-x0),H/(y1-y0));return d3.zoomIdentity.translate((W-(x1+x0)*k)/2,(H-(y1+y0)*k)/2).scale(k)}
+function resize(){const r=cv.getBoundingClientRect();if(!r.width||!ready)return;const first=!W;const dpr=window.devicePixelRatio||1;
+  W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+  if(first)zsel.call(zoom.transform,fitT());else draw()}
+function center(n){const k=Math.max(T.k,2.2);zsel.call(zoom.transform,d3.zoomIdentity.translate(W/2-n.x*k,H/2-n.y*k).scale(k))}
+$('zin').onclick=()=>zsel.call(zoom.scaleBy,1.5);
+$('zout').onclick=()=>zsel.call(zoom.scaleBy,1/1.5);
+$('zfit').onclick=()=>zsel.call(zoom.transform,fitT());
+cv.addEventListener('click',e=>{if(!ready)return;const [px,py]=d3.pointer(e,cv);
+  let best=null,bd=26/T.k;const x=(px-T.x)/T.k,y=(py-T.y)/T.k;
+  tree.visit((q,x0,y0,x1,y1)=>{if(!q.length){let d=q;do{const n=d.data;if(vis(n)){const dd=Math.hypot(n.x-x,n.y-y);if(dd<bd){bd=dd;best=n}}}while(d=d.next)}
+    return x0>x+bd||x1<x-bd||y0>y+bd||y1<y-bd});
+  select(best?best.slug:'',false)});
+
+// Detail panel
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function links(n){const e=encodeURIComponent,none=/No (single|verified) source/.test(n.cite);
+  const out=[['Wikipedia','https://en.wikipedia.org/wiki/Special:Search?search='+e(n.name)]];
+  out.push(['Web search','https://www.google.com/search?q='+e(none?n.name+' '+n.origin:n.name+' '+n.cite)]);
+  if(!none&&n.cite.includes('"'))out.push(['Scholar','https://scholar.google.com/scholar?q='+e(n.cite)]);
+  return out.map(([t,u])=>`<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('')}
+function select(slug,go){S.sel=slug;const p=$('panel'),n=sel();
+  if(!n){S.sel='';p.innerHTML=HINT}
+  else{const c=C[n.c];const rel=[...n.nb].map(j=>N[j]);
+    p.innerHTML=`<div class="ph"><div><p class="cat"><i style="background:var(--g${n.g})"></i>${esc(G[n.g].name)} · ${esc(c.full)}</p><h2>${esc(n.name)}</h2></div><button id="close" aria-label="Close">✕</button></div>
+    <p class="def">${esc(n.def)}</p><p>${esc(n.desc)}</p>
+    <h3>Use in product work</h3><p>${esc(n.use)}</p>
+    <h3>Origin and source</h3><p>${esc(n.origin)}</p><p>${esc(n.cite)}</p>
+    <div class="links">${links(n)}</div>
+    ${rel.length?`<h3>Related models</h3><div class="rel">${rel.map(m=>`<button data-s="${m.slug}"><i style="background:var(--g${m.g})"></i>${esc(m.name)}</button>`).join('')}</div>`:''}`;
+    p.scrollTop=0;$('close').onclick=()=>select('');
+    p.querySelectorAll('.rel button').forEach(b=>b.onclick=()=>select(b.dataset.s,true))}
+  try{history.replaceState(null,'',n?'#'+n.slug:location.pathname+location.search)}catch(e){}
+  requestAnimationFrame(()=>{resize();if(n&&go){if(S.view!=='graph')setView('graph');center(n)}
+    else if(n&&W){const x=n.x*T.k+T.x,y=n.y*T.k+T.y;if(x<30||y<30||x>W-30||y>H-30)zsel.call(zoom.translateBy,(W/2-x)/T.k,(H/2-y)/T.k);else draw()}
+    else draw()})}
+
+// Search, group chips, list
+function applySearch(){const q=S.q.trim().toLowerCase();
+  matches=q?new Set(N.filter(n=>(n.name+' '+n.def+' '+n.desc+' '+n.origin+' '+n.cite).toLowerCase().includes(q)).map(n=>n.i)):null;
+  const shown=N.filter(vis).length;$('status').textContent=(q||S.off.length)?shown+' of '+N.length+' shown':'';
+  buildList();draw()}
+$('q').addEventListener('input',e=>{S.q=e.target.value;if(!ready)return;applySearch();
+  if(matches&&matches.size===1){const n=N[[...matches][0]];select(n.slug,S.view==='graph')}});
+function buildChips(){$('chips').innerHTML=G.map((g,i)=>`<button class="chip" data-g="${i}" aria-pressed="${!S.off.includes(i)}"><i style="background:var(--g${i})"></i>${esc(g.name)}</button>`).join('');
+  $('chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{const g=+b.dataset.g;S.off=S.off.includes(g)?S.off.filter(x=>x!==g):[...S.off,g];buildChips();applySearch()})}
+function buildList(){let h='';C.forEach((c,ci)=>{const ms=N.filter(n=>n.c===ci&&vis(n));if(!ms.length)return;
+  h+=`<h2><i style="background:var(--g${c.g})"></i>${esc(c.full)} <span>${ms.length}</span></h2>`+ms.map(n=>`<button class="it" data-s="${n.slug}"><b>${esc(n.name)}</b><small>${esc(n.def)} ${esc(n.origin)}.</small></button>`).join('')});
+  $('list').innerHTML=h||'<p style="color:var(--ink2)">No model matches. Clear the search or turn a group back on.</p>';
+  $('list').querySelectorAll('.it').forEach(b=>b.onclick=()=>select(b.dataset.s,false))}
+function setView(v){S.view=v;document.body.classList.toggle('list',v==='list');$('vGraph').setAttribute('aria-pressed',v==='graph');$('vList').setAttribute('aria-pressed',v==='list');if(v==='graph')requestAnimationFrame(()=>{resize();draw()})}
+$('vGraph').onclick=()=>setView('graph');$('vList').onclick=()=>setView('list');
+
+async function start(d){
+  if(d&&typeof d==='object'){S.q=typeof d.q==='string'?d.q:'';S.sel=typeof d.sel==='string'?d.sel:'';S.view=d.view==='list'?'list':'graph';S.off=Array.isArray(d.off)?d.off.filter(x=>Number.isInteger(x)&&x>=0&&x<GROUP_ORDER.length):[]}
+  theme();
+  try{const r=await fetch('data/mental-models.jsonld');if(!r.ok)throw new Error(r.status);load(await r.json())}
+  catch(e){$('counts').textContent='The data file did not load';$('panel').innerHTML='<p class="hint">The page could not read data/mental-models.jsonld. Open the page from a web server, not from a file.</p>';return}
+  ready=true;
+  const h=decodeURIComponent(location.hash.slice(1));if(h&&byId.has('mm:'+h))S.sel=h;
+  $('q').value=S.q;buildChips();setView(S.view);resize();applySearch();if(S.sel)select(S.sel,true);
+  new ResizeObserver(resize).observe(cv);
+  addEventListener('hashchange',()=>{const s=decodeURIComponent(location.hash.slice(1));if(s!==S.sel&&(!s||byId.has('mm:'+s)))select(s,true)});
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{theme();draw()});
+  new MutationObserver(()=>{theme();draw()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(draw);
+  window.claude?.hot?.snapshot?.(()=>S)}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+</script>
+</body>
+</html>

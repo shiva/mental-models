@@ -1,0 +1,12 @@
+{
+  "name": "mental-models",
+  "private": true,
+  "type": "module",
+  "description": "A graph of mental models for building products. SKOS data, D3 page.",
+  "scripts": {
+    "build": "node tools/build.mjs"
+  },
+  "devDependencies": {
+    "n3": "^2.13.12"
+  }
+}
