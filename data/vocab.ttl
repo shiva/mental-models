@@ -1,0 +1,35 @@
+# Small OWL vocabulary for the mental models graph. It extends SKOS.
+@prefix mmv: <https://shiva.github.io/mental-models/data/vocab.ttl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<https://shiva.github.io/mental-models/data/vocab.ttl> a owl:Ontology ;
+  dcterms:title "Mental models vocabulary"@en ;
+  owl:imports <http://www.w3.org/2004/02/skos/core> .
+
+mmv:MentalModel a owl:Class ;
+  rdfs:subClassOf skos:Concept ;
+  rdfs:label "Mental model"@en ;
+  rdfs:comment "A named concept that helps a person to reason about a decision or a system."@en .
+
+mmv:Theme a owl:Class ;
+  rdfs:subClassOf skos:Concept ;
+  rdfs:label "Theme"@en ;
+  rdfs:comment "A set of mental models on one subject. Each model has one theme as its skos:broader concept."@en .
+
+mmv:Group a owl:Class ;
+  rdfs:subClassOf skos:Concept ;
+  rdfs:label "Group"@en ;
+  rdfs:comment "A set of themes. Each theme has one group as its skos:broader concept."@en .
+
+mmv:productUse a owl:AnnotationProperty ;
+  rdfs:label "product use"@en ;
+  rdfs:comment "How to apply the mental model when you build a product."@en ;
+  rdfs:domain mmv:MentalModel .
+
+mmv:origin a owl:AnnotationProperty ;
+  rdfs:label "origin"@en ;
+  rdfs:comment "The person, group, or field that the mental model is attributed to."@en ;
+  rdfs:domain mmv:MentalModel .
