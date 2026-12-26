@@ -1,5 +1,5 @@
 // Offline support. Network first, so a new version of the page and the data arrives when there is a connection.
-const CACHE = 'mm-v1';
+const CACHE = 'mm-v2';
 const CORE = ['./', 'index.html', 'data/mental-models.jsonld', 'manifest.webmanifest', 'icon-180.png',
   'https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js'];
 

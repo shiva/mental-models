@@ -12,6 +12,7 @@ const NS = {
   mmv: 'https://shiva.github.io/mental-models/data/vocab.ttl#',
   skos: 'http://www.w3.org/2004/02/skos/core#',
   dcterms: 'http://purl.org/dc/terms/',
+  schema: 'https://schema.org/',
   xsd: 'http://www.w3.org/2001/XMLSchema#',
 };
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -35,6 +36,13 @@ const context = {
   inScheme: { '@id': 'skos:inScheme', '@type': '@id' },
   topConceptOf: { '@id': 'skos:topConceptOf', '@type': '@id' },
   hasTopConcept: { '@id': 'skos:hasTopConcept', '@type': '@id', '@container': '@set' },
+  name: en('schema:name'),
+  author: { '@id': 'schema:author', '@type': '@id', '@container': '@set' },
+  published: { '@id': 'schema:datePublished', '@type': 'xsd:gYear' },
+  publishedIn: en('mmv:publishedIn'),
+  attributedTo: { '@id': 'mmv:attributedTo', '@type': '@id', '@container': '@set' },
+  source: { '@id': 'dcterms:source', '@type': '@id', '@container': '@set' },
+  question: { '@id': 'mmv:question', '@language': 'en', '@container': '@set' },
 };
 const term = {};
 for (const [k, v] of Object.entries(context)) {
@@ -67,10 +75,16 @@ for (const m of models) {
     if (!m[k]) throw new Error(m.id + ' has no ' + k);
   if (!themes.has(m.broader)) throw new Error(m.id + ' has an unknown theme ' + m.broader);
   for (const r of m.related ?? []) if (!nodes.has(r)) throw new Error(m.id + ' relates to unknown ' + r);
+  if (!m.attributedTo?.length) throw new Error(m.id + ' is attributed to nobody');
+  if (!m.question?.length) throw new Error(m.id + ' has no question');
+  for (const r of [...m.attributedTo, ...(m.source ?? [])]) if (!nodes.get(r)?.name) throw new Error(m.id + ' links to unknown ' + r);
 }
+const works = all.filter((n) => n.type?.includes('schema:CreativeWork'));
+for (const w of works) for (const a of w.author ?? []) if (!nodes.get(a)?.name) throw new Error(w.id + ' has an unknown author ' + a);
+const agents = all.filter((n) => n.type?.some((t) => ['schema:Person', 'schema:Organization', 'mmv:Field'].includes(t)));
 
 const doc = { '@context': context, '@graph': all };
 const out = '{\n"@context": ' + JSON.stringify(context) + ',\n"@graph": [\n' + all.map((n) => JSON.stringify(n)).join(',\n') + '\n]\n}\n';
 JSON.parse(out);
 fs.writeFileSync(new URL('mental-models.jsonld', root), out);
-console.log(`${models.length} models, ${themes.size} themes, ${quads.length} triples -> data/mental-models.jsonld`);
+console.log(`${models.length} models, ${themes.size} themes, ${agents.length} authors, ${works.length} works, ${quads.length} triples -> data/mental-models.jsonld`);

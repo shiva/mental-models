@@ -1,13 +1,16 @@
 # mental-models
 
-A web app to learn 500 mental models for building products. It has a list by theme, a D3 graph, a learning mode, and a log. The data is a SKOS concept scheme in RDF. Your notes stay in your browser.
+A web app to learn 500 mental models for building products. You can browse by theme, author, source, or question. It has a D3 graph, a learning mode, and a log. The data is a SKOS concept scheme in RDF. Your notes stay in your browser.
 
 Page (after GitHub Pages is on): https://shiva.github.io/mental-models/
 
 ## What is in the graph
 
 - 500 mental models, 16 themes, 7 groups, 510 relations between models.
-- Each model has a definition, a longer description, a use in product work, an origin, a citation, a theme, and related models.
+- 576 authors: 483 people, 26 organizations, and 67 fields. Each one is a node with its models and its works.
+- 341 works (books, papers, essays). Each one is a node with its authors, its year, and its models.
+- 1,000 questions, two for each model.
+- Each model has a definition, a longer description, a use in product work, two questions, an origin, a citation, a theme, and related models.
 - A link to one model: add its id to the address, for example `#goodharts-law`.
 
 ## The app
@@ -15,8 +18,8 @@ Page (after GitHub Pages is on): https://shiva.github.io/mental-models/
 | Tab | What it does |
 |---|---|
 | today | The focus model for the week with its four steps, the reviews that are due, a tour of five models, and progress. |
-| browse | Search, group filters, themes, and your core set. |
-| graph | The D3 graph of all models. Tap a model, then open it. |
+| browse | Four ways in: themes, authors, sources, and questions. Each has a search. The questions view copies the questions of a theme as a list. |
+| graph | The D3 graph of models, authors (diamonds), and sources (squares). Tap a node, then open it. Two buttons show or hide authors and sources. |
 | review | Spaced review. The prompt is the definition. You rate again, good, or easy, and the interval grows. |
 | log | All your recorded uses and cases, and the backup controls. |
 
@@ -58,6 +61,12 @@ SKOS is the base, because the data is a set of named concepts with definitions, 
 | Origin | `mmv:origin` |
 | Citation | `dcterms:bibliographicCitation` |
 | Relation between models | `skos:related` (symmetric, stored in one direction) |
+| Question | `mmv:question` |
+| Person, organization | `schema:Person`, `schema:Organization`, with `schema:name` |
+| Field or practice | `mmv:Field`, with `schema:name` |
+| Model to author | `mmv:attributedTo` |
+| Work | `schema:CreativeWork`, with `schema:name`, `schema:author`, `schema:datePublished`, `mmv:publishedIn` |
+| Model to work | `dcterms:source` |
 
 Prefixes:
 
@@ -87,7 +96,10 @@ Settings, Pages, Source "Deploy from a branch", branch `main`, folder `/ (root)`
 ## Limits
 
 - The models, origins, and citations were compiled from recall. They are not checked against the sources.
-- The review prompt is the definition of the model. Situation prompts and a question bank are not in the data yet.
+- The author and work nodes were made by a script from the origin and citation text. Full names for authors that the text gave by surname are from recall. Some can be wrong, and two people with one name can be merged.
+- A work is a node only if its citation has a title in quotation marks. 88 models have no work node.
+- The questions are not tagged by document type.
+- The review prompt is the definition of the model.
 - The app is not tested on a real iPhone.
 - The lookup links on the page are search links (Wikipedia, web, Scholar). They are not direct links to the sources.
 - The relations are a selection. Each model names one or two related models.

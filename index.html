@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Product mental models</title>
-<meta name="claude:search" content="A mobile web app to learn 500 mental models for building products. Browse models by theme, see them as a D3 network graph, take one model a week from seen to used, review with spaced prompts, and keep a log of uses. Notes and progress stay in the browser. A study tool and knowledge map for thinking tools, stored as SKOS data.">
+<meta name="claude:search" content="A mobile web app to learn 500 mental models for building products. Browse models by theme, author, source, or question, see them with their authors and sources as a D3 network graph, take one model a week from seen to used, review with spaced prompts, and keep a log of uses. Notes and progress stay in the browser. A study tool and knowledge map for thinking tools, stored as SKOS data.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Models">
@@ -95,6 +95,10 @@ body.graph #gwrap{display:block} body.graph #view{display:none}
 #c{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 .zoom{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px}
 .zoom button{width:44px;height:44px;border:1px solid var(--rule);background:var(--bg);font:400 18px var(--mono);color:var(--emph);cursor:pointer}
+#glayers{position:absolute;left:12px;top:12px;display:flex;gap:6px}
+#glayers .chip{background:var(--bg)}
+#glayers b{font-weight:400}
+ul.qs{padding-left:18px;display:flex;flex-direction:column;gap:6px;color:var(--emph)}
 #gcard{position:absolute;left:12px;right:12px;bottom:12px;max-width:520px;margin:0 auto;border:1px solid var(--rule);background:var(--bg);padding:14px 16px;display:none;flex-direction:column;gap:8px}
 #gcard.on{display:flex}
 #gcard .gt{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
@@ -103,6 +107,7 @@ body.graph #gwrap{display:block} body.graph #view{display:none}
 <div id="view"><div class="wrap"><p class="lbl">// loading</p><h1>Mental models<span class="dot">.</span></h1><p>The graph data is loading.</p></div></div>
 <div id="gwrap">
   <canvas id="c" aria-label="Network graph of mental models. Use Browse for a text version."></canvas>
+  <div id="glayers" role="group" aria-label="Show in the graph"><button class="chip" data-t="a" aria-pressed="true"><b>◆</b>authors</button><button class="chip" data-t="w" aria-pressed="true"><b>□</b>sources</button></div>
   <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Show the full graph">⤢</button></div>
   <div id="gcard" aria-live="polite"></div>
 </div>
@@ -150,23 +155,24 @@ const today=()=>new Date().toLocaleDateString('en-CA');
 const fmt=t=>new Date(t).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 
 /* ---------- data ---------- */
+let AG=[],WK=[],byAny=new Map();
 function load(doc){
-  const g=doc['@graph'],has=(n,t)=>(n.type||[]).includes(t);
+  const g=doc['@graph'],has=(n,t)=>(n.type||[]).includes(t),sl=id=>id.replace(/^mm:/,'');
   const groups=new Map(g.filter(n=>has(n,'mmv:Group')).map(n=>[n.id,n]));
   G=GROUP_ORDER.filter(id=>groups.has(id)).map(id=>({id,name:groups.get(id).label}));
   const gi=new Map(G.map((x,i)=>[x.id,i]));
   const pos=new Map(),ord=new Map();THEME_GRID.forEach((r,ry)=>r.forEach((s,rx)=>{pos.set('mm:theme-'+s,[rx*158,ry*184]);ord.set('mm:theme-'+s,ry*4+rx)}));
   C=g.filter(n=>has(n,'mmv:Theme')).sort((a,b)=>(ord.get(a.id)??99)-(ord.get(b.id)??99)).map((n,i)=>({id:n.id,name:n.short||n.label,full:n.label,g:gi.get(n.broader)??0,x:(pos.get(n.id)||[i%4*158,0])[0],y:(pos.get(n.id)||[0,Math.floor(i/4)*184])[1]}));
   const ci=new Map(C.map((c,i)=>[c.id,i]));
-  N=g.filter(n=>has(n,'mmv:MentalModel')).map((n,i)=>{const c=ci.get(n.broader)??0;return{i,id:n.id,slug:n.id.replace(/^mm:/,''),name:n.label,def:n.definition,desc:n.description,use:n.productUse,origin:n.origin,cite:n.citation,c,g:C[c].g,rel:n.related||[],nb:new Set()}});
-  bySlug=new Map(N.map(n=>[n.slug,n]));
-  E=[];N.forEach(n=>n.rel.forEach(r=>{const m=bySlug.get(r.replace(/^mm:/,''));if(m){E.push({source:n.i,target:m.i});n.nb.add(m.i);m.nb.add(n.i)}}));
-  N.forEach((n,i)=>{const h=C[n.c],a=i*2.399963;n.x=h.x+Math.cos(a)*30;n.y=h.y+Math.sin(a)*30});
-  d3.forceSimulation(N).force('x',d3.forceX(d=>C[d.c].x).strength(0.16)).force('y',d3.forceY(d=>C[d.c].y).strength(0.16))
-    .force('charge',d3.forceManyBody().strength(-14).distanceMax(90)).force('collide',d3.forceCollide(6.6).iterations(3))
-    .force('link',d3.forceLink(E).strength(0.012).distance(60)).stop().tick(300);
-  C.forEach((c,k)=>{const ms=N.filter(n=>n.c===k);c.top=ms.length?d3.min(ms,n=>n.y):c.y;c.n=ms.length});
-  tree=d3.quadtree(N,d=>d.x,d=>d.y);
+  N=g.filter(n=>has(n,'mmv:MentalModel')).map((n,i)=>{const c=ci.get(n.broader)??0;return{t:'m',i,id:n.id,slug:sl(n.id),name:n.label,def:n.definition,desc:n.description,use:n.productUse,q:n.question||[],origin:n.origin,cite:n.citation,c,g:C[c].g,rel:n.related||[],agents:n.attributedTo||[],works:n.source||[],nb:new Set()}});
+  AG=g.filter(n=>has(n,'schema:Person')||has(n,'schema:Organization')||has(n,'mmv:Field')).map(n=>({t:'a',slug:sl(n.id),name:n.name,kind:has(n,'schema:Person')?'person':has(n,'schema:Organization')?'organization':'field',models:[],works:[]}));
+  WK=g.filter(n=>has(n,'schema:CreativeWork')).map(n=>({t:'w',slug:sl(n.id),name:n.name,year:n.published||'',pub:n.publishedIn||'',authors:n.author||[],models:[]}));
+  bySlug=new Map(N.map(n=>[n.slug,n]));byAny=new Map([...N,...AG,...WK].map(x=>[x.slug,x]));
+  const res=a=>a.map(s=>byAny.get(sl(s))).filter(Boolean);
+  N.forEach(n=>{n.agents=res(n.agents);n.works=res(n.works);n.agents.forEach(a=>a.models.push(n));n.works.forEach(w=>w.models.push(n))});
+  WK.forEach(w=>{w.authors=res(w.authors);w.authors.forEach(a=>a.works.push(w))});
+  E=[];N.forEach(n=>n.rel.forEach(r=>{const m=bySlug.get(sl(r));if(m){E.push({source:n.i,target:m.i});n.nb.add(m.i);m.nb.add(n.i)}}));
+  C.forEach((c,k)=>{c.n=N.filter(n=>n.c===k).length});
 }
 
 /* ---------- learning logic ---------- */
@@ -189,6 +195,7 @@ function allUses(){const out=[];for(const [s,r] of Object.entries(S.m)){const n=
 /* ---------- views ---------- */
 const head=(lbl,title)=>`<div><p class="lbl">// ${esc(lbl)}</p><h1>${esc(title)}<span class="dot">.</span></h1></div>`;
 const modelRow=n=>`<a class="row sub" href="#${n.slug}"><b>${esc(n.name)}</b><span class="mut">${esc(n.def)}</span><small>${esc(status(n.slug))}</small></a>`;
+const plural=(n,w)=>n+' '+w+(n===1?'':'s');
 function vToday(){
   const c=counts(),due=dueList(),f=S.focus&&bySlug.get(S.focus.slug);let h=head('today · '+fmt(Date.now()),f?'This week':'Start here');
   if(f){const st=steps(f.slug),next=st.findIndex(x=>!x[0]);
@@ -200,29 +207,50 @@ function vToday(){
   const t=tour();h+=`<div class="sec"><p class="lbl">// tour · five for today</p>${t.length?`<div class="rows">${t.map(n=>`<a class="row" href="#${n.slug}"><span>${esc(n.name)}</span><span class="h">${peek(n.slug).seen?'seen':esc(C[n.c].name.toLowerCase())+' →'}</span></a>`).join('')}</div>`:'<p>You have seen all the models.</p>'}</div>`;
   h+=`<div class="sec"><p class="lbl">// progress</p><div class="meter"><div style="width:${(c.seen/N.length*100).toFixed(1)}%"></div></div><p class="mono">${c.seen} of ${N.length} seen · ${S.core.length} in the core set · ${c.used} used three times · ${c.week} uses this week</p></div>`;
   return h}
-let Q='',OFF=[],OPEN=-1;
+let Q='',OFF=[],OPEN=-1,DIM='themes',KOFF=[];
+const DIMS=['themes','authors','sources','questions'],KINDS=['person','organization','field'];
 const match=q=>n=>!OFF.includes(n.g)&&(!q||(n.name+' '+n.def+' '+n.origin).toLowerCase().includes(q));
 function vBrowse(){
-  return head('browse · '+C.length+' themes',N.length+' models')+
-  `<div class="field"><label for="q">search</label><input id="q" type="search" value="${esc(Q)}" placeholder="a model, an author, or a word" autocomplete="off"></div>
-  <div class="chips">${G.map((g,i)=>`<button class="chip" data-a="grp" data-g="${i}" aria-pressed="${!OFF.includes(i)}"><i style="background:var(--g${i})"></i>${esc(g.name.toLowerCase())}</button>`).join('')}</div><div id="blist">${browseList()}</div>`}
+  const ttl={themes:N.length+' models',authors:AG.length+' authors',sources:WK.length+' sources',questions:N.reduce((s,n)=>s+n.q.length,0)+' questions'}[DIM];
+  const ph={themes:'a model, an author, or a word',authors:'a person, an organization, or a field',sources:'a title or an author',questions:'a word in a question'}[DIM];
+  return head('browse · by '+DIM,ttl)+
+  `<div class="chips" role="group" aria-label="Browse by">${DIMS.map(d=>`<button class="chip" data-a="dim" data-d="${d}" aria-pressed="${DIM===d}">${d}</button>`).join('')}</div>
+  <div class="field"><label for="q">search</label><input id="q" type="search" value="${esc(Q)}" placeholder="${ph}" autocomplete="off"></div>
+  ${DIM==='themes'||DIM==='questions'?`<div class="chips" role="group" aria-label="Groups">${G.map((g,i)=>`<button class="chip" data-a="grp" data-g="${i}" aria-pressed="${!OFF.includes(i)}"><i style="background:var(--g${i})"></i>${esc(g.name.toLowerCase())}</button>`).join('')}</div>`:''}
+  ${DIM==='authors'?`<div class="chips" role="group" aria-label="Kinds">${KINDS.map(k=>`<button class="chip" data-a="kind" data-k="${k}" aria-pressed="${!KOFF.includes(k)}">${k==='person'?'people':k+'s'}</button>`).join('')}</div>`:''}
+  <div id="blist">${browseList()}</div>`}
+const agentRow=a=>`<a class="row" href="#${a.slug}"><span>${esc(a.name)}</span><span class="h">${a.kind==='person'?'':a.kind+' · '}${a.models.length?plural(a.models.length,'model'):plural(a.works.length,'source')}</span></a>`;
+const workRow=w=>`<a class="row sub" href="#${w.slug}"><b>${esc(w.name)}</b><small>${esc([w.authors.map(a=>a.name).join(', '),w.year,plural(w.models.length,'model')].filter(Boolean).join(' · '))}</small></a>`;
+const themeDot=c=>`<i style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:var(--g${c.g})"></i>`;
+const cut=(xs,row,max)=>(xs.length>max?`<p class="mono" style="margin-bottom:8px">${xs.length} found, the first ${max} shown. Search to find more.</p>`:'')+`<div class="rows">${xs.slice(0,max).map(row).join('')}</div>`;
 function browseList(){const q=Q.trim().toLowerCase();
-  if(q){const ms=N.filter(match(q));return ms.length?`<p class="mono" style="margin-bottom:8px">${ms.length} found${ms.length>60?', the first 60 shown':''}</p><div class="rows">${ms.slice(0,60).map(modelRow).join('')}</div>`:'<p>No model matches. Clear the search or turn a group back on.</p>'}
+  if(DIM==='authors'){const xs=AG.filter(a=>!KOFF.includes(a.kind)&&(!q||a.name.toLowerCase().includes(q))).sort((a,b)=>b.models.length-a.models.length||b.works.length-a.works.length||a.name.localeCompare(b.name));
+    return xs.length?cut(xs,agentRow,150):'<p>No author matches.</p>'}
+  if(DIM==='sources'){const xs=WK.filter(w=>!q||(w.name+' '+w.authors.map(a=>a.name).join(' ')+' '+w.pub).toLowerCase().includes(q)).sort((a,b)=>b.models.length-a.models.length||(a.year||'9999').localeCompare(b.year||'9999')||a.name.localeCompare(b.name));
+    return xs.length?cut(xs,workRow,150):'<p>No source matches.</p>'}
+  if(DIM==='questions'){const qRow=(n,x)=>`<a class="row sub" href="#${n.slug}"><b>${esc(x)}</b><small>${esc(n.name)} →</small></a>`;
+    if(q){const xs=[];N.forEach(n=>{if(!OFF.includes(n.g))n.q.forEach(x=>{if((x+' '+n.name).toLowerCase().includes(q))xs.push([n,x])})});
+      return xs.length?cut(xs,p=>qRow(p[0],p[1]),100):'<p>No question matches.</p>'}
+    return `<div class="rows">${C.map((c,k)=>OFF.includes(c.g)?'':`<button class="row" data-a="theme" data-k="${k}" aria-expanded="${OPEN===k}"><span>${themeDot(c)}${esc(c.full.toLowerCase())}</span><span class="h">${c.n*2} ${OPEN===k?'↑':'→'}</span></button>${OPEN===k?`<div class="btns" style="padding:10px 0"><button class="btn" data-a="copyq" data-k="${k}">Copy these questions</button><span class="mono" id="msg"></span></div>`+N.filter(n=>n.c===k).map(n=>n.q.map(x=>qRow(n,x)).join('')).join(''):''}`).join('')}</div>`}
+  if(q){const ms=N.filter(match(q));return ms.length?cut(ms,modelRow,60):'<p>No model matches. Clear the search or turn a group back on.</p>'}
   const core=S.core.map(s=>bySlug.get(s)).filter(Boolean);
   return (core.length?`<p class="lbl" style="margin-bottom:8px">// your core set · ${core.length}</p><div class="rows" style="margin-bottom:22px">${core.map(modelRow).join('')}</div>`:'')+
-  `<div class="rows">${C.map((c,k)=>OFF.includes(c.g)?'':`<button class="row" data-a="theme" data-k="${k}" aria-expanded="${OPEN===k}"><span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:var(--g${c.g})"></i>${esc(c.full.toLowerCase())}</span><span class="h">${c.n} ${OPEN===k?'↑':'→'}</span></button>${OPEN===k?N.filter(n=>n.c===k).map(modelRow).join(''):''}`).join('')}</div>`}
+  `<div class="rows">${C.map((c,k)=>OFF.includes(c.g)?'':`<button class="row" data-a="theme" data-k="${k}" aria-expanded="${OPEN===k}"><span>${themeDot(c)}${esc(c.full.toLowerCase())}</span><span class="h">${c.n} ${OPEN===k?'↑':'→'}</span></button>${OPEN===k?N.filter(n=>n.c===k).map(modelRow).join(''):''}`).join('')}</div>`}
+const ext=xs=>xs.map(([t,u])=>`<a class="lk" href="${u}" target="_blank" rel="noopener">${t}</a>`).join(' · ');
 function links(n){const e=encodeURIComponent,none=/No (single|verified) source/.test(n.cite);
   const out=[['Wikipedia','https://en.wikipedia.org/wiki/Special:Search?search='+e(n.name)],['Web search','https://www.google.com/search?q='+e(none?n.name+' '+n.origin:n.name+' '+n.cite)]];
-  if(!none&&n.cite.includes('"'))out.push(['Scholar','https://scholar.google.com/scholar?q='+e(n.cite)]);
-  return out.map(([t,u])=>`<a class="lk" href="${u}" target="_blank" rel="noopener">${t}</a>`).join(' · ')}
+  if(!none&&n.cite.includes('"'))out.push(['Scholar','https://scholar.google.com/scholar?q='+e(n.cite)]);return ext(out)}
+const back='<a class="mono" href="#browse" data-a="back" style="text-decoration:none">← back</a>';
 function vModel(n){
   markSeen(n.slug);const r=peek(n.slug),c=C[n.c],core=S.core.includes(n.slug),foc=S.focus&&S.focus.slug===n.slug;
-  return `<a class="mono" href="#browse" data-a="back" style="text-decoration:none">← back</a>
+  return `${back}
   ${head(G[n.g].name.toLowerCase()+' · '+c.full.toLowerCase(),n.name)}
   <p class="def">${esc(n.def)}</p><p>${esc(n.desc)}</p>
   <div><p class="lbl">use in product work</p><p>${esc(n.use)}</p></div>
-  <div><p class="lbl">origin and source</p><p>${esc(n.origin)}</p><p class="mut">${esc(n.cite)}</p><p class="mut" style="margin-top:6px">${links(n)}</p></div>
-  ${n.nb.size?`<div><p class="lbl">related</p><p>${[...n.nb].map(j=>`<a class="lk" href="#${N[j].slug}">${esc(N[j].name)}</a>`).join(' · ')}</p></div>`:''}
+  ${n.q.length?`<div><p class="lbl">questions to ask</p><ul class="qs">${n.q.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
+  <div><p class="lbl">origin</p><p>${esc(n.origin)}</p>${n.agents.length?`<p style="margin-top:6px">${n.agents.map(a=>`<a class="lk" href="#${a.slug}">${esc(a.name)}</a>`).join(' · ')}</p>`:''}</div>
+  <div><p class="lbl">sources</p><p class="mut">${esc(n.cite)}</p>${n.works.length?`<div class="rows" style="margin-top:8px">${n.works.map(workRow).join('')}</div>`:''}<p class="mut" style="margin-top:8px">${links(n)}</p></div>
+  ${n.nb.size?`<div><p class="lbl">related models</p><p>${[...n.nb].map(j=>`<a class="lk" href="#${N[j].slug}">${esc(N[j].name)}</a>`).join(' · ')}</p></div>`:''}
   <div class="sec"><p class="lbl">// your work</p>
     <div class="btns"><button class="btn ${foc?'solid':''}" data-a="focus" data-s="${n.slug}">${foc?'Focus model ✓':'Make it the focus'}</button><button class="btn" data-a="core" data-s="${n.slug}">${core?'In the core set ✓':'Add to the core set'}</button></div>
     <div class="field"><label for="f-expl">1 · explain it in your own two sentences, without the text above</label><textarea id="f-expl" rows="3" data-f="expl" data-s="${n.slug}">${esc(r.expl)}</textarea></div>
@@ -233,6 +261,20 @@ function vModel(n){
     <div class="field"><label for="f-limit">one limit: where the model fails</label><input id="f-limit" type="text" data-f="limit" data-s="${n.slug}" value="${esc(r.limit)}"></div>
     <p class="mono">${r.seen?'Next review: '+fmt(r.due):''}</p>
   </div>`}
+function vAgent(a){const e=encodeURIComponent,co=new Map();a.works.forEach(w=>w.authors.forEach(x=>{if(x!==a)co.set(x.slug,x)}));
+  const themes=[...new Set(a.models.map(n=>C[n.c].full.toLowerCase()))];
+  return `${back}${head(a.kind,a.name)}
+  <p class="mono">${[plural(a.models.length,'model'),plural(a.works.length,'source'),themes.length?plural(themes.length,'theme'):''].filter(Boolean).join(' · ')}</p>
+  <p class="mut">${ext([['Wikipedia','https://en.wikipedia.org/wiki/Special:Search?search='+e(a.name)],['Web search','https://www.google.com/search?q='+e(a.name)]])}</p>
+  ${a.models.length?`<div><p class="lbl" style="margin-bottom:8px">models</p><div class="rows">${a.models.map(modelRow).join('')}</div></div>`:''}
+  ${a.works.length?`<div><p class="lbl" style="margin-bottom:8px">sources</p><div class="rows">${a.works.map(workRow).join('')}</div></div>`:''}
+  ${co.size?`<div><p class="lbl">wrote with</p><p>${[...co.values()].map(x=>`<a class="lk" href="#${x.slug}">${esc(x.name)}</a>`).join(' · ')}</p></div>`:''}`}
+function vWork(w){const e=encodeURIComponent,who=w.authors.map(a=>a.name).join(' ');
+  return `${back}<div><p class="lbl">// source${w.year?' · '+esc(w.year):''}</p><h1 style="font-size:${w.name.length>40?26:34}px;line-height:1.1">${esc(w.name)}<span class="dot">.</span></h1></div>
+  ${w.authors.length?`<div><p class="lbl">${w.authors.length>1?'authors':'author'}</p><p>${w.authors.map(a=>`<a class="lk" href="#${a.slug}">${esc(a.name)}</a>`).join(' · ')}</p></div>`:''}
+  ${w.pub?`<div><p class="lbl">published in</p><p>${esc(w.pub)}</p></div>`:''}
+  <p class="mut">${ext([['Web search','https://www.google.com/search?q='+e('"'+w.name+'" '+who)],['Scholar','https://scholar.google.com/scholar?q='+e(w.name+' '+who)]])}</p>
+  <div><p class="lbl" style="margin-bottom:8px">${plural(w.models.length,'model')} from this source</p><div class="rows">${w.models.map(modelRow).join('')}</div></div>`}
 let SHOWN=false;
 function vReview(){
   const due=dueList();if(!due.length){const next=Object.values(S.m).filter(r=>r.seen).map(r=>r.due).sort((a,b)=>a-b)[0];
@@ -241,27 +283,28 @@ function vReview(){
   let h=`<p class="mono">${due.length} due</p><div class="card"><p class="lbl" style="margin-bottom:10px">which model is this?</p><p class="quote">${esc(n.def)}</p></div>`;
   if(!SHOWN)return h+`<div class="btns"><button class="btn solid" data-a="show">Show the answer</button></div>`;
   return h+`<div><p class="lbl">// answer</p><h2>${esc(n.name)}<span class="dot">.</span></h2></div>
-  ${r.trig?`<div><p class="lbl">your trigger</p><p>${esc(r.trig)}</p></div>`:`<div><p class="lbl">use in product work</p><p>${esc(n.use)}</p></div>`}
+  ${r.trig?`<div><p class="lbl">your trigger</p><p>${esc(r.trig)}</p></div>`:''}
+  ${n.q.length?`<div><p class="lbl">ask</p><ul class="qs">${n.q.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
   <p class="mono">how well did you know it? it comes back after:</p>
   <div class="btns"><button class="btn" data-a="rate" data-h="again" data-s="${n.slug}">again · 1 day</button><button class="btn" data-a="rate" data-h="good" data-s="${n.slug}">good · ${r.ivl<=1?4:Math.round(r.ivl*2)} days</button><button class="btn" data-a="rate" data-h="easy" data-s="${n.slug}">easy · ${r.ivl<=1?14:Math.round(r.ivl*3)} days</button></div>
   <p><a class="lk" href="#${n.slug}">Open the model</a></p>`}
 function vLog(){
   const us=allUses(),cases=Object.entries(S.m).filter(([s,r])=>r.kase.trim()&&bySlug.get(s));
-  return head('log',us.length+(us.length===1?' use':' uses'))+
+  return head('log',plural(us.length,'use'))+
   (us.length?`<div class="rows">${us.map(u=>`<a class="row sub" href="#${u.n.slug}"><b style="font-weight:400">${esc(u.text)}</b><small>${fmt(u.t)} · ${esc(u.n.name)}</small></a>`).join('')}</div>`:'<p>Each use that you record on a model shows here.</p>')+
   (cases.length?`<div class="sec"><p class="lbl">// your cases</p><div class="rows">${cases.map(([s,r])=>`<a class="row sub" href="#${s}"><b>${esc(bySlug.get(s).name)}</b><span class="mut">${esc(r.kase)}</span></a>`).join('')}</div></div>`:'')+
   `<div class="sec"><p class="lbl">// your data</p><p>Your notes and progress are in this browser only (${esc(Store.kind)}${Store.persisted?', persistent':''}). Export a backup file at intervals.</p>
   <div class="btns"><button class="btn" data-a="export">Export a backup</button><button class="btn" data-a="copy">Copy as text</button><label class="btn" for="imp">Import a backup</label><input id="imp" type="file" accept="application/json,.json" style="position:absolute;opacity:0;width:1px;height:1px"></div><p class="mono" id="msg"></p>
   <p class="mut">On an iPhone, use Share, then Add to Home Screen, and open the app from the icon. Safari can remove the data of a site that you do not use for seven days.</p>
-  <p class="mut">Data: <a class="lk" href="data/mental-models.ttl">Turtle</a> · <a class="lk" href="data/mental-models.jsonld">JSON-LD</a> · <a class="lk" href="data/vocab.ttl">vocabulary</a>. Compiled from recall. The origins and citations are not checked against the sources.</p></div>`}
+  <p class="mut">Data: <a class="lk" href="data/mental-models.ttl">Turtle</a> · <a class="lk" href="data/mental-models.jsonld">JSON-LD</a> · <a class="lk" href="data/vocab.ttl">vocabulary</a>. Compiled from recall. The origins, sources, and author names are not checked against the sources.</p></div>`}
 
-function route(){const h=decodeURIComponent(location.hash.slice(1));if(VIEWS.includes(h))return{v:h};if(bySlug.has(h))return{v:'model',n:bySlug.get(h)};return{v:'today'}}
+function route(){const h=decodeURIComponent(location.hash.slice(1));if(VIEWS.includes(h))return{v:h};const x=byAny.get(h);if(x)return{v:x.t==='m'?'model':x.t==='a'?'agent':'work',n:x};return{v:'today'}}
 function render(keep){if(!ready)return;const r=route(),view=$('view'),top=view.scrollTop;
   document.body.classList.toggle('graph',r.v==='graph');
   document.querySelectorAll('nav a').forEach(a=>a.removeAttribute('aria-current'));
-  const cur=document.querySelector(`nav a[data-v="${r.v==='model'?'browse':r.v}"]`);if(cur)cur.setAttribute('aria-current','page');
-  if(r.v==='graph'){requestAnimationFrame(()=>{resize();draw()});return}
-  const html=r.v==='today'?vToday():r.v==='browse'?vBrowse():r.v==='review'?vReview():r.v==='log'?vLog():vModel(r.n);
+  const cur=document.querySelector(`nav a[data-v="${VIEWS.includes(r.v)?r.v:'browse'}"]`);if(cur)cur.setAttribute('aria-current','page');
+  if(r.v==='graph'){requestAnimationFrame(()=>{layout();resize();draw()});return}
+  const html=r.v==='today'?vToday():r.v==='browse'?vBrowse():r.v==='review'?vReview():r.v==='log'?vLog():r.v==='agent'?vAgent(r.n):r.v==='work'?vWork(r.n):vModel(r.n);
   view.innerHTML=`<div class="wrap">${html}</div>`;view.scrollTop=keep?top:0;
   $('stat').textContent=counts().seen+' of '+N.length+' seen'}
 
@@ -271,6 +314,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
   if(a==='back'){if(history.length>1){e.preventDefault();history.back()}return}
   if(a==='grp'){const g=+b.dataset.g;OFF=OFF.includes(g)?OFF.filter(x=>x!==g):[...OFF,g];render(true)}
   else if(a==='theme'){const k=+b.dataset.k;OPEN=OPEN===k?-1:k;render(true)}
+  else if(a==='dim'){DIM=b.dataset.d;Q='';OPEN=-1;render()}
+  else if(a==='kind'){const k=b.dataset.k;KOFF=KOFF.includes(k)?KOFF.filter(x=>x!==k):[...KOFF,k];render(true)}
+  else if(a==='copyq'){const k=+b.dataset.k,txt=C[k].full+'\n'+N.filter(n=>n.c===k).map(n=>n.q.map(x=>'- '+x+' ('+n.name+')').join('\n')).join('\n');
+    try{navigator.clipboard.writeText(txt).then(()=>flash('Copied.'),()=>flash('This browser did not permit the copy.'))}catch(x){flash('This browser did not permit the copy.')}}
   else if(a==='core'){S.core=S.core.includes(s)?S.core.filter(x=>x!==s):[...S.core,s];save();render(true)}
   else if(a==='focus'){S.focus=S.focus&&S.focus.slug===s?null:{slug:s,since:Date.now()};if(S.focus&&!S.core.includes(s))S.core.push(s);save();render(true)}
   else if(a==='adduse'){const t=$('f-use').value.trim();if(t){rec(s).uses.unshift({t:Date.now(),text:t});save();render(true)}}
@@ -289,33 +336,60 @@ document.addEventListener('change',e=>{if(e.target.id!=='imp'||!e.target.files[0
   f.onload=()=>{try{const d=JSON.parse(f.result);if(!d||d.v!==1||typeof d.m!=='object')throw 0;S=clean(d);Store.set(S);render();flash('The backup is loaded.')}catch(x){flash('This file is not a backup from this app.')}};f.readAsText(e.target.files[0])});
 
 /* ---------- graph (D3 force layout, zoom, quadtree) ---------- */
-const cv=$('c'),ctx=cv.getContext('2d');let T=d3.zoomIdentity,W=0,H=0,col={},GS='';
-function theme(){const cs=getComputedStyle(document.documentElement),v=n=>cs.getPropertyValue(n).trim();col={bg:v('--bg'),ink:v('--emph'),ink2:v('--mut'),edge:v('--edge'),g:GROUP_ORDER.map((_,i)=>v('--g'+i))}}
-function draw(){if(!ready||!W)return;const k=T.k,tx=T.x,ty=T.y,s=GS?bySlug.get(GS):null;
+const cv=$('c'),ctx=cv.getContext('2d');let T=d3.zoomIdentity,W=0,H=0,col={},GS='',laid=false,ALL=[],SE=[],LAYER={a:true,w:true};
+function theme(){const cs=getComputedStyle(document.documentElement),v=n=>cs.getPropertyValue(n).trim();col={bg:v('--bg'),ink:v('--emph'),ink2:v('--mut'),accent:v('--accent'),edge:v('--edge'),g:GROUP_ORDER.map((_,i)=>v('--g'+i))}}
+/* The layout runs the first time the graph opens. Models go to their theme. Authors and sources go next to the models they link to. */
+function layout(){if(laid)return;laid=true;
+  N.forEach((n,i)=>{const h=C[n.c],a=i*2.399963;n.x=h.x+Math.cos(a)*30;n.y=h.y+Math.sin(a)*30});
+  d3.forceSimulation(N).force('x',d3.forceX(d=>C[d.c].x).strength(0.16)).force('y',d3.forceY(d=>C[d.c].y).strength(0.16))
+    .force('charge',d3.forceManyBody().strength(-14).distanceMax(90)).force('collide',d3.forceCollide(6.6).iterations(3))
+    .force('link',d3.forceLink(E).strength(0.012).distance(60)).stop().tick(220);
+  C.forEach((c,k)=>{const ms=N.filter(n=>n.c===k);c.top=ms.length?d3.min(ms,n=>n.y):c.y});
+  const place=(x,ps,i)=>{const a=i*2.399963;x.x=d3.mean(ps,p=>p.x)+Math.cos(a)*9;x.y=d3.mean(ps,p=>p.y)+Math.sin(a)*9};
+  WK.forEach((w,i)=>place(w,w.models,i));AG.forEach((a,i)=>place(a,a.models.length?a.models:a.works,i+7));
+  SE=[];WK.forEach(w=>w.models.forEach(m=>SE.push({source:w,target:m})));
+  AG.forEach(a=>{a.models.forEach(m=>SE.push({source:a,target:m}));if(!a.models.length)a.works.forEach(w=>SE.push({source:a,target:w}))});
+  ALL=[...N,...WK,...AG];ALL.forEach((x,i)=>{x.ix=i;x.gn=new Set()});
+  N.forEach(n=>{n.fx=n.x;n.fy=n.y});
+  d3.forceSimulation(ALL).force('link',d3.forceLink(SE).distance(12).strength(0.7)).force('collide',d3.forceCollide(d=>d.t==='m'?6.6:4).iterations(2))
+    .stop().tick(70);
+  N.forEach(n=>{n.fx=null;n.fy=null});
+  const tie=(a,b)=>{a.gn.add(b.ix);b.gn.add(a.ix)};
+  E.forEach(e=>tie(e.source,e.target));WK.forEach(w=>{w.models.forEach(m=>tie(w,m));w.authors.forEach(a=>tie(w,a))});AG.forEach(a=>a.models.forEach(m=>tie(a,m)));
+  retree()}
+const shown=x=>x.t==='m'||LAYER[x.t];
+function retree(){tree=d3.quadtree(ALL.filter(shown),d=>d.x,d=>d.y)}
+function draw(){if(!ready||!W||!laid)return;const k=T.k,tx=T.x,ty=T.y,s=GS?byAny.get(GS):null,X=x=>x.x*k+tx,Y=x=>x.y*k+ty;
   ctx.clearRect(0,0,W,H);ctx.fillStyle=col.bg;ctx.fillRect(0,0,W,H);
-  ctx.lineWidth=1;ctx.strokeStyle=`rgba(${col.edge},${s?0.05:0.10})`;ctx.beginPath();
-  for(const e of E){ctx.moveTo(e.source.x*k+tx,e.source.y*k+ty);ctx.lineTo(e.target.x*k+tx,e.target.y*k+ty)}ctx.stroke();
-  if(s){ctx.strokeStyle=`rgba(${col.edge},.75)`;ctx.lineWidth=1.5;ctx.beginPath();s.nb.forEach(j=>{ctx.moveTo(s.x*k+tx,s.y*k+ty);ctx.lineTo(N[j].x*k+tx,N[j].y*k+ty)});ctx.stroke()}
-  const r=Math.max(2.6,Math.min(7,4.2*Math.sqrt(k))),dim=n=>!!(s&&n!==s&&!s.nb.has(n.i));
-  for(const pass of [true,false])for(const n of N){const d=dim(n);if(d!==pass)continue;const x=n.x*k+tx,y=n.y*k+ty;if(x<-10||y<-10||x>W+10||y>H+10)continue;
-    ctx.globalAlpha=d?0.16:1;ctx.beginPath();ctx.arc(x,y,n===s?r+2.5:r,0,6.2832);ctx.fillStyle=col.g[n.g];ctx.fill();
-    if(!d){ctx.lineWidth=n===s?2:1;ctx.strokeStyle=n===s?col.ink:col.bg;ctx.stroke()}}
+  ctx.lineWidth=1;ctx.strokeStyle=`rgba(${col.edge},${s?0.04:0.10})`;ctx.beginPath();
+  for(const e of E){ctx.moveTo(X(e.source),Y(e.source));ctx.lineTo(X(e.target),Y(e.target))}ctx.stroke();
+  if(LAYER.a||LAYER.w){ctx.strokeStyle=`rgba(${col.edge},${s?0.03:0.07})`;ctx.beginPath();for(const e of SE){if(!shown(e.source)||!shown(e.target))continue;ctx.moveTo(X(e.source),Y(e.source));ctx.lineTo(X(e.target),Y(e.target))}ctx.stroke()}
+  if(s){ctx.strokeStyle=`rgba(${col.edge},.7)`;ctx.lineWidth=1.5;ctx.beginPath();s.gn.forEach(j=>{const b=ALL[j];if(!shown(b))return;ctx.moveTo(X(s),Y(s));ctx.lineTo(X(b),Y(b))});ctx.stroke()}
+  const r=Math.max(2.6,Math.min(7,4.2*Math.sqrt(k))),dim=n=>!!(s&&n!==s&&!s.gn.has(n.ix));
+  for(const pass of [true,false])for(const n of ALL){if(!shown(n))continue;const d=dim(n);if(d!==pass)continue;const x=X(n),y=Y(n);if(x<-10||y<-10||x>W+10||y>H+10)continue;
+    const big=n===s?1.6:1;ctx.globalAlpha=d?0.14:1;ctx.beginPath();
+    if(n.t==='m'){ctx.arc(x,y,n===s?r+2.5:r,0,6.2832);ctx.fillStyle=col.g[n.g];ctx.fill();if(!d){ctx.lineWidth=n===s?2:1;ctx.strokeStyle=n===s?col.ink:col.bg;ctx.stroke()}}
+    else if(n.t==='a'){const q=r*0.78*big;ctx.moveTo(x,y-q);ctx.lineTo(x+q,y);ctx.lineTo(x,y+q);ctx.lineTo(x-q,y);ctx.closePath();ctx.fillStyle=n===s?col.accent:col.ink2;ctx.fill()}
+    else{const q=r*0.62*big;ctx.rect(x-q,y-q,q*2,q*2);ctx.fillStyle=col.bg;ctx.fill();ctx.lineWidth=1.2;ctx.strokeStyle=n===s?col.accent:col.ink2;ctx.stroke()}}
   ctx.globalAlpha=1;const placed=[],hit=a=>placed.some(b=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1]);ctx.textBaseline='middle';ctx.lineJoin='round';
-  const label=(t,x,y,font,fill,force,al)=>{ctx.font=font;const w=ctx.measureText(t).width,x0=al?x-w/2:x,box=[x0-2,y-8,x0+w+2,y+8];if(!force&&hit(box))return;placed.push(box);ctx.textAlign=al?'center':'left';ctx.lineWidth=3.5;ctx.strokeStyle=col.bg;ctx.strokeText(t,x,y);ctx.fillStyle=fill;ctx.fillText(t,x,y)};
+  const label=(t,x,y,font,fill,force,al)=>{ctx.font=font;if(t.length>34)t=t.slice(0,32)+'…';const w=ctx.measureText(t).width,x0=al?x-w/2:x,box=[x0-2,y-8,x0+w+2,y+8];if(!force&&hit(box))return;placed.push(box);ctx.textAlign=al?'center':'left';ctx.lineWidth=3.5;ctx.strokeStyle=col.bg;ctx.strokeText(t,x,y);ctx.fillStyle=fill;ctx.fillText(t,x,y)};
   const hf=`500 ${Math.max(10.5,Math.min(14,10.5+k*1.4))}px "JetBrains Mono", monospace`;
   C.forEach(c=>label(c.name.toLowerCase(),c.x*k+tx,(c.top-13)*k+ty,hf,col.ink,true,1));
-  const lf='500 11.5px "Hanken Grotesk", sans-serif';
-  if(s){label(s.name,s.x*k+tx+r+6,s.y*k+ty,'600 12.5px "Hanken Grotesk", sans-serif',col.ink,true);s.nb.forEach(j=>label(N[j].name,N[j].x*k+tx+r+5,N[j].y*k+ty,lf,col.ink,false))}
-  if(k>=1.9)for(const n of N){if(dim(n)||n===s)continue;const x=n.x*k+tx,y=n.y*k+ty;if(x<-40||y<0||x>W||y>H)continue;label(n.name,x+r+5,y,lf,col.ink2,false)}}
-const zoom=d3.zoom().scaleExtent([0.25,9]).on('zoom',e=>{T=e.transform;draw()});
+  const lf='500 11.5px "Hanken Grotesk", sans-serif',sf='400 10px "JetBrains Mono", monospace';
+  if(s){label(s.name,X(s)+r+6,Y(s),'600 12.5px "Hanken Grotesk", sans-serif',col.ink,true);s.gn.forEach(j=>{const n=ALL[j];if(shown(n))label(n.name,X(n)+r+5,Y(n),n.t==='m'?lf:sf,col.ink,false)})}
+  if(k>=1.9)for(const n of N){if(dim(n)||n===s)continue;const x=X(n),y=Y(n);if(x<-40||y<0||x>W||y>H)continue;label(n.name,x+r+5,y,lf,col.ink2,false)}
+  if(k>=3.2)for(const n of ALL){if(n.t==='m'||!shown(n)||dim(n)||n===s)continue;const x=X(n),y=Y(n);if(x<-40||y<0||x>W||y>H)continue;label(n.name,x+r+4,y,sf,col.ink2,false)}}
+const zoom=d3.zoom().scaleExtent([0.25,12]).on('zoom',e=>{T=e.transform;draw()});
 const zsel=d3.select(cv).call(zoom).on('dblclick.zoom',null);
-function fitT(){const x0=d3.min(N,n=>n.x)-14,x1=d3.max(N,n=>n.x)+14,y0=d3.min(N,n=>n.y)-30,y1=d3.max(N,n=>n.y)+12,Wg=W-64,k=Math.min(Wg/(x1-x0),H/(y1-y0));return d3.zoomIdentity.translate((Wg-(x1+x0)*k)/2,(H-(y1+y0)*k)/2).scale(k)}
-function resize(){const b=cv.getBoundingClientRect();if(!b.width||!ready)return;const first=!W,dpr=window.devicePixelRatio||1;W=b.width;H=b.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);if(first)zsel.call(zoom.transform,fitT());else draw()}
+function fitT(){const V=ALL.filter(shown),x0=d3.min(V,n=>n.x)-14,x1=d3.max(V,n=>n.x)+14,y0=d3.min(V,n=>n.y)-30,y1=d3.max(V,n=>n.y)+12,Wg=W-64,k=Math.min(Wg/(x1-x0),H/(y1-y0));return d3.zoomIdentity.translate((Wg-(x1+x0)*k)/2,(H-(y1+y0)*k)/2).scale(k)}
+function resize(){const b=cv.getBoundingClientRect();if(!b.width||!ready||!laid)return;const first=!W,dpr=window.devicePixelRatio||1;W=b.width;H=b.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);if(first)zsel.call(zoom.transform,fitT());else draw()}
 $('zin').onclick=()=>zsel.call(zoom.scaleBy,1.5);$('zout').onclick=()=>zsel.call(zoom.scaleBy,1/1.5);$('zfit').onclick=()=>zsel.call(zoom.transform,fitT());
-function gcard(){const n=GS&&bySlug.get(GS),el=$('gcard');el.classList.toggle('on',!!n);if(!n)return;
-  el.innerHTML=`<div class="gt"><div><p class="lbl">${esc(C[n.c].full.toLowerCase())}</p><h2>${esc(n.name)}<span class="dot">.</span></h2></div><button class="btn ghost" id="gx" aria-label="Close">✕</button></div><p class="mut">${esc(n.def)}</p><div class="btns"><a class="btn solid" href="#${n.slug}">Open →</a><span class="mono">${n.nb.size} related</span></div>`;
+document.querySelectorAll('#glayers button').forEach(b=>b.onclick=()=>{const t=b.dataset.t;LAYER[t]=!LAYER[t];b.setAttribute('aria-pressed',LAYER[t]);if(GS&&!shown(byAny.get(GS))){GS='';gcard()}if(laid){retree();draw()}});
+function gcard(){const n=GS&&byAny.get(GS),el=$('gcard');el.classList.toggle('on',!!n);if(!n)return;
+  const lbl=n.t==='m'?C[n.c].full.toLowerCase():n.t==='a'?n.kind:'source'+(n.year?' · '+n.year:''),sub=n.t==='m'?n.def:n.t==='a'?[plural(n.models.length,'model'),plural(n.works.length,'source')].join(' · '):n.authors.map(a=>a.name).join(', ');
+  el.innerHTML=`<div class="gt"><div><p class="lbl">${esc(lbl)}</p><h2>${esc(n.name)}<span class="dot">.</span></h2></div><button class="btn ghost" id="gx" aria-label="Close">✕</button></div><p class="mut">${esc(sub)}</p><div class="btns"><a class="btn solid" href="#${n.slug}">Open →</a><span class="mono">${[...n.gn].filter(j=>shown(ALL[j])).length} linked</span></div>`;
   $('gx').onclick=()=>{GS='';gcard();draw()}}
-cv.addEventListener('click',e=>{if(!ready)return;const [px,py]=d3.pointer(e,cv),x=(px-T.x)/T.k,y=(py-T.y)/T.k;let best=null,bd=26/T.k;
+cv.addEventListener('click',e=>{if(!ready||!laid)return;const [px,py]=d3.pointer(e,cv),x=(px-T.x)/T.k,y=(py-T.y)/T.k;let best=null,bd=26/T.k;
   tree.visit((q,x0,y0,x1,y1)=>{if(!q.length){let d=q;do{const dd=Math.hypot(d.data.x-x,d.data.y-y);if(dd<bd){bd=dd;best=d.data}}while(d=d.next)}return x0>x+bd||x1<x-bd||y0>y+bd||y1<y-bd});
   GS=best?best.slug:'';gcard();draw()});
 

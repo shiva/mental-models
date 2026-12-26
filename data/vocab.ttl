@@ -33,3 +33,21 @@ mmv:origin a owl:AnnotationProperty ;
   rdfs:label "origin"@en ;
   rdfs:comment "The person, group, or field that the mental model is attributed to."@en ;
   rdfs:domain mmv:MentalModel .
+
+mmv:Field a owl:Class ;
+  rdfs:label "Field"@en ;
+  rdfs:comment "A field of study, a practice, or a tradition that a mental model comes from when it has no single author."@en .
+
+mmv:attributedTo a owl:ObjectProperty ;
+  rdfs:label "attributed to"@en ;
+  rdfs:comment "A person, an organization, or a field that the mental model is attributed to. The attribution can be traditional and not verified."@en ;
+  rdfs:domain mmv:MentalModel .
+
+mmv:question a owl:AnnotationProperty ;
+  rdfs:label "question"@en ;
+  rdfs:comment "A question that the mental model tells you to ask about a product or a decision."@en ;
+  rdfs:domain mmv:MentalModel .
+
+mmv:publishedIn a owl:AnnotationProperty ;
+  rdfs:label "published in"@en ;
+  rdfs:comment "The journal, the site, or the form in which a work was published."@en .
